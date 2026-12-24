@@ -4,7 +4,7 @@
 ![rank](https://make.fun/badge/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280/qingwaUU/pump-crowd-velocity-20261225/rank.svg)
 ![reward](https://make.fun/badge/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280/qingwaUU/pump-crowd-velocity-20261225/reward.svg)
 
-Entry for the make.fun bounty: https://make.fun/bounty/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280
+Entry for the [make.fun bounty](https://make.fun/bounty/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280?utm_source=github&utm_medium=readme&utm_campaign=u-luna-dev-clean-pump-fun-6h-paper-trading-02211280).
 
 A deterministic paper-trading bot for the official Pump.fun 6-hour replay.
 It buys only when a crowd is already arriving — many distinct buyers, buy
