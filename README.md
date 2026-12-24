@@ -1,6 +1,8 @@
 # Crowd-Velocity Flow — Pump.fun 6H Paper Trading
 
-![make.fun](https://make.fun/badge/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280.svg)
+![make.fun bounty](https://make.fun/badge/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280.svg)
+![rank](https://make.fun/badge/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280/qingwaUU/pump-crowd-velocity-20261225/rank.svg)
+![reward](https://make.fun/badge/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280/qingwaUU/pump-crowd-velocity-20261225/reward.svg)
 
 Entry for the make.fun bounty: https://make.fun/bounty/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280
 
