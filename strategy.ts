@@ -1,16 +1,25 @@
-// Equity-proportional scout-press pyramid for the Pump.fun 6H paper replay.
+// Launch-ignition winner-press churn for the Pump.fun 6H paper replay.
 //
-// Iteration 3 keeps iteration 2's launch-ignition signal (young coins, a
-// crowd igniting, buy-dominant flow) but fixes its sizing: iteration 2 used
-// fixed SOL caps (0.6 initial / 2.5 per mint / 8.8 exposure), so winners
-// never compounded and it finished +43% while paid places pressed single
-// mints to 8-12 SOL or ~75% of equity. Now a 12-buyer scout takes ~3% of
-// equity, confirmed flow presses in equity-proportional steps toward a
-// ~65%-of-equity per-mint cap and ~95% total exposure, +100% banks 35%
-// with harvest-rebuy on strong-flow pullbacks, and stale positions exit
-// after ~40 minutes to recycle slots. A relative-drawdown throttle guards
-// the 50% max-drawdown eligibility line. A tiny fast-exit filler tier
-// keeps the 20-distinct-mints guardrail satisfied.
+// Iteration 4 returns to iteration 2's proven core and scales only the
+// winner side. Iteration 2 (18+ distinct buyers igniting a young coin,
+// buy-dominant flow, +30% step adds, -12% stop, late banking) finished
+// +43% at rank 77 with 254 fills and 88 distinct mints: breadth already
+// matched the top 10, but fills were a third of theirs and the 2.5 SOL
+// per-mint cap never pressed winners the way paid places press 8-12 SOL.
+// Iteration 3 tried to fix sizing with a 12-buyer scout tier and
+// equity-proportional concentration to 65% of equity per mint, a -20%
+// stop and long holds; it finished -31.9%. That path is rejected here:
+// no scout tier, no equity fractions, no looser entry quality.
+//
+// Iteration 4 keeps iteration 2's exact entry signal and fast -12% loser
+// cut, then: presses winners in smaller, more frequent fixed-SOL steps
+// (18% steps, 0.55 SOL adds, 4.5 SOL per-mint cap), only ever adds to
+// positions already in profit, banks earlier (35% at +120% and +300%),
+// harvest-rebuys banked winners that dip to 55-80% of peak while the
+// crowd is still buying, and recycles slots faster (200-slot cooldown,
+// up to 5 entries per mint, 2000-slot stale cut) so fills move toward
+// top-10 levels without loosening what gets bought. A tiny fast-exit
+// filler tier keeps the 20-distinct-mints guardrail satisfied.
 
 import type { Batch, BotState, OrderInput } from "./vendor/makefun-bot.ts";
 
@@ -19,44 +28,46 @@ const SOL = 1_000_000_000;
 export const PARAMS = {
   windowSlots: 120,
   minAgeSlots: 0,
-  maxAgeSlots: 900,
+  maxAgeSlots: 750,
   minRealSol: 3,
-  maxRealSol: 55,
+  maxRealSol: 48,
   minUniqueBuyers: 18,
   minBuyTrades: 18,
   minBuySol: 3,
   minFlowRatio: 3,
-  scoutUniqueBuyers: 12,
-  scoutBuyTrades: 12,
-  scoutBuySol: 2,
-  scoutFlowRatio: 2.5,
   minRisePct: 20,
-  maxRisePct: 900,
-  maxPullbackPct: 35,
+  maxRisePct: 750,
+  maxPullbackPct: 30,
   minPullbackPct: 0,
   minPeakRisePct: 0,
-  scoutEquityFrac: 0.03,
-  confirmedEquityFrac: 0.08,
-  addEquityFrac: 0.16,
-  maxCostPerMintFrac: 0.65,
-  maxAddsPerMint: 14,
-  addStepPct: 25,
+  maxInitialSol: 0.75,
+  maxAddSol: 0.55,
+  rebuySol: 0.45,
+  maxCostPerMintSol: 4.5,
+  maxAddsPerMint: 16,
+  addStepPct: 18,
+  strongStepPct: 12,
+  strongPnlPct: 40,
   addMinFlowRatio: 2,
   addMinUniqueBuyers: 10,
-  pressUniqueBuyers: 18,
-  maxExposureFrac: 0.95,
-  cashReserveFrac: 0.02,
-  bank1Pct: 100,
+  addMinPnlPct: 5,
+  rebuyMinPeakFrac: 0.55,
+  rebuyMaxPeakFrac: 0.8,
+  rebuyMinFlowRatio: 2.5,
+  rebuyMinUniqueBuyers: 12,
+  maxExposureSol: 9.2,
+  cashReserveSol: 0.2,
+  bank1Pct: 120,
   bank2Pct: 300,
   bankFraction: 0.35,
-  stopLossPct: -20,
-  trailArmPct: 60,
-  trailDropPct: 30,
-  timeStopSlots: 6000,
-  hardTimeStopSlots: 18000,
+  stopLossPct: -12,
+  trailArmPct: 70,
+  trailDropPct: 32,
+  timeStopSlots: 2000,
+  hardTimeStopSlots: 7000,
   graduationSol: 76,
-  cooldownSlots: 150,
-  maxEntriesPerMint: 6,
+  cooldownSlots: 200,
+  maxEntriesPerMint: 5,
 };
 
 // Guardrail breadth only: round trips on at least 20 distinct mints are
@@ -69,9 +80,9 @@ export const FILLER = {
   minFlowRatio: 2.0,
   minAgeSlots: 250,
   targetCoins: 26,
-  takeProfitPct: 25,
+  takeProfitPct: 20,
   stopLossPct: -18,
-  timeStopSlots: 600,
+  timeStopSlots: 500,
 };
 
 interface TradeMark {
@@ -263,16 +274,15 @@ function equitySol(state: BotState): number {
   return total;
 }
 
-// Relative-drawdown throttle: pressing to 65% of equity per mint compounds
-// winners, so size must shrink as equity falls from its peak to protect
-// the 50% max-drawdown eligibility guardrail.
+// Only a deep drawdown throttles size; the pyramid needs room to work.
+// Fixed-SOL sizing throughout: iteration 3's equity-proportional sizing
+// is deliberately not used.
 function sizeMultiplier(state: BotState): number {
   const equity = equitySol(state);
   if (equity > peakEquity) peakEquity = equity;
-  const drawdownFrac = peakEquity > 0 ? (peakEquity - equity) / peakEquity : 0;
-  if (drawdownFrac > 0.3) return 0.35;
-  if (drawdownFrac > 0.2) return 0.6;
-  if (drawdownFrac > 0.12) return 0.85;
+  const drawdown = peakEquity - equity;
+  if (drawdown > 3) return 0.4;
+  if (drawdown > 2) return 0.7;
   return 1;
 }
 
@@ -327,7 +337,7 @@ function exitOrders(state: BotState, batch: Batch): OrderInput[] {
     else if (heldSlots >= PARAMS.hardTimeStopSlots) sellFraction = 1;
     else if (heldSlots >= PARAMS.timeStopSlots && pnlPct < 25) sellFraction = 1;
     else if (
-      flow && flow.sellSol > Math.max(1, flow.buySol * 2.2) && pnlPct < 0 && heldSlots > 300
+      flow && flow.sellSol > Math.max(0.8, flow.buySol * 1.8) && pnlPct < 5 && heldSlots > 200
     ) sellFraction = 1;
     else if (!h.banked2 && pnlPct >= PARAMS.bank2Pct) {
       sellFraction = PARAMS.bankFraction;
@@ -354,16 +364,14 @@ function exitOrders(state: BotState, batch: Batch): OrderInput[] {
   return orders;
 }
 
-// Scout-press adds: the heart of iteration 3. A scout position is pressed
-// in equity-proportional steps while price climbs and flow stays strong,
-// laddered on pullbacks to 35-65% of peak when the crowd is still buying
-// (harvest-rebuy after banking), toward a 65%-of-equity per-mint cap.
+// Winner-press adds: the heart of iteration 4. Two ways to add, both
+// winner-only. Step adds press a position that is already in profit and
+// still climbing in 18% steps while the crowd keeps buying.
+// Harvest-rebuy adds reload a banked winner that dipped to 55-80% of its
+// peak while flow stays strongly buy-dominant. Losers are never added to.
 function addOrders(state: BotState, batch: Batch): OrderInput[] {
   const orders: OrderInput[] = [];
   const multiplier = sizeMultiplier(state);
-  const equity = Math.max(1, equitySol(state));
-  const perMintCap = PARAMS.maxCostPerMintFrac * equity;
-  const exposureCap = PARAMS.maxExposureFrac * equity;
   let exposure = exposureSol(state);
   for (const [mint, position] of state.positions) {
     if (position.token_amount === 0n) continue;
@@ -372,33 +380,46 @@ function addOrders(state: BotState, batch: Batch): OrderInput[] {
     const costSol = Number(position.cost_lamports) / SOL;
     if (costSol < 0.08 && h.adds === 0) continue; // filler never pyramids
     if (h.adds >= PARAMS.maxAddsPerMint) continue;
-    if (costSol >= perMintCap) continue;
-    if (exposure >= exposureCap) break;
+    if (costSol >= PARAMS.maxCostPerMintSol) continue;
+    if (exposure >= PARAMS.maxExposureSol) break;
     const price = priceOf(state, mint);
     if (price <= 0 || h.lastAddPrice <= 0) continue;
     if (price > h.peakPrice) h.peakPrice = price;
+    const avgCost = Number(position.cost_lamports) / Number(position.token_amount);
+    const pnlPct = avgCost > 0 ? (price / avgCost - 1) * 100 : 0;
+    if (pnlPct < 0) continue; // winner-only pressing
     const stepPct = ((price - h.lastAddPrice) / h.lastAddPrice) * 100;
     const peakFrac = h.peakPrice > 0 ? price / h.peakPrice : 1;
-    const ladderDip = peakFrac >= 0.35 && peakFrac <= 0.65 && (h.banked1 || costSol < 0.2 * equity);
-    if (stepPct < PARAMS.addStepPct && !ladderDip) continue;
+    const stepAdd =
+      (stepPct >= PARAMS.addStepPct && pnlPct >= PARAMS.addMinPnlPct) ||
+      (stepPct >= PARAMS.strongStepPct && pnlPct >= PARAMS.strongPnlPct);
+    const rebuyAdd =
+      h.banked1 &&
+      peakFrac >= PARAMS.rebuyMinPeakFrac &&
+      peakFrac <= PARAMS.rebuyMaxPeakFrac &&
+      price < h.lastAddPrice;
+    if (!stepAdd && !rebuyAdd) continue;
     const coin = coins.get(mint);
     if (!coin || coin.creatorSold) continue;
     prune(coin, batch.slot);
     const flow = flowOf(coin, batch.slot);
     const ratio = flow.buySol / Math.max(0.05, flow.sellSol);
-    if (ratio < PARAMS.addMinFlowRatio) continue;
-    if (flow.uniqueBuyers < PARAMS.addMinUniqueBuyers) continue;
-    // First press out of scout size needs full confirmation; later adds
-    // only need flow to stay buy-dominant.
-    if (costSol < 0.1 * equity && flow.uniqueBuyers < PARAMS.pressUniqueBuyers && !ladderDip) continue;
-    if (realSolOf(state, mint) > PARAMS.maxRealSol + 20) continue;
+    if (rebuyAdd && !stepAdd) {
+      if (ratio < PARAMS.rebuyMinFlowRatio) continue;
+      if (flow.uniqueBuyers < PARAMS.rebuyMinUniqueBuyers) continue;
+    } else {
+      if (ratio < PARAMS.addMinFlowRatio) continue;
+      if (flow.uniqueBuyers < PARAMS.addMinUniqueBuyers) continue;
+    }
+    if (realSolOf(state, mint) > PARAMS.maxRealSol + 12) continue;
+    const baseSol = rebuyAdd && !stepAdd ? PARAMS.rebuySol : PARAMS.maxAddSol;
     let sizeSol = Math.min(
-      PARAMS.addEquityFrac * equity * multiplier,
-      perMintCap - costSol,
-      exposureCap - exposure,
+      baseSol * multiplier,
+      PARAMS.maxCostPerMintSol - costSol,
+      PARAMS.maxExposureSol - exposure,
     );
     const freeCash = Number(state.freeCashLamports()) / SOL;
-    sizeSol = Math.min(sizeSol, Math.max(0, freeCash - PARAMS.cashReserveFrac * equity));
+    sizeSol = Math.min(sizeSol, Math.max(0, freeCash - PARAMS.cashReserveSol));
     const cap = state.maxBuyLamports(mint);
     let lamports = BigInt(Math.floor(sizeSol * SOL));
     if (lamports > cap) lamports = cap;
@@ -419,13 +440,11 @@ function addOrders(state: BotState, batch: Batch): OrderInput[] {
 function entryOrders(state: BotState, batch: Batch, touched: Set<string>): OrderInput[] {
   const orders: OrderInput[] = [];
   const multiplier = sizeMultiplier(state);
-  const equity = Math.max(1, equitySol(state));
-  const exposureCap = PARAMS.maxExposureFrac * equity;
   let exposure = exposureSol(state);
   let openCount = state.committedPositionCount();
   const breadth = tripCoins.size + openCount;
   const fillerNeeded = breadth < FILLER.targetCoins;
-  const candidates: { coin: Coin; flow: Flow; score: number; filler: boolean; scout: boolean }[] = [];
+  const candidates: { coin: Coin; flow: Flow; score: number; filler: boolean }[] = [];
 
   for (const mint of touched) {
     const coin = coins.get(mint);
@@ -450,37 +469,28 @@ function entryOrders(state: BotState, batch: Batch, touched: Set<string>): Order
       flow.buyTrades >= PARAMS.minBuyTrades &&
       flow.buySol >= PARAMS.minBuySol &&
       ratio >= PARAMS.minFlowRatio;
-    const scout =
-      !confirmed &&
-      flow.uniqueBuyers >= PARAMS.scoutUniqueBuyers &&
-      flow.buyTrades >= PARAMS.scoutBuyTrades &&
-      flow.buySol >= PARAMS.scoutBuySol &&
-      ratio >= PARAMS.scoutFlowRatio;
     const filler =
-      !confirmed && !scout && fillerNeeded && !tripCoins.has(mint) &&
+      !confirmed && fillerNeeded && !tripCoins.has(mint) &&
       age >= FILLER.minAgeSlots &&
       flow.uniqueBuyers >= FILLER.minUniqueBuyers &&
       flow.buyTrades >= FILLER.minBuyTrades &&
       flow.buySol >= FILLER.minBuySol &&
       ratio >= FILLER.minFlowRatio;
-    if (!confirmed && !scout && !filler) continue;
+    if (!confirmed && !filler) continue;
     const score =
       flow.uniqueBuyers * 2 + Math.min(20, ratio * 4) + Math.min(15, flow.buySol) +
-      Math.min(10, flow.risePct / 8) + Math.min(10, realSol / 6) +
-      (confirmed ? 1000 : scout ? 500 : 0);
-    candidates.push({ coin, flow, score, filler, scout });
+      Math.min(10, flow.risePct / 8) + Math.min(10, realSol / 6) + (confirmed ? 1000 : 0);
+    candidates.push({ coin, flow, score, filler });
   }
 
   candidates.sort((a, b) => b.score - a.score);
-  for (const { coin, filler, scout } of candidates) {
+  for (const { coin, filler } of candidates) {
     if (openCount >= 5) break;
-    if (exposure >= exposureCap) break;
-    let sizeSol = filler
-      ? FILLER.sizeSol
-      : (scout ? PARAMS.scoutEquityFrac : PARAMS.confirmedEquityFrac) * equity * multiplier;
-    sizeSol = Math.min(sizeSol, exposureCap - exposure);
+    if (exposure >= PARAMS.maxExposureSol) break;
+    let sizeSol = filler ? FILLER.sizeSol : PARAMS.maxInitialSol * multiplier;
+    sizeSol = Math.min(sizeSol, PARAMS.maxExposureSol - exposure);
     const freeCash = Number(state.freeCashLamports()) / SOL;
-    sizeSol = Math.min(sizeSol, Math.max(0, freeCash - PARAMS.cashReserveFrac * equity));
+    sizeSol = Math.min(sizeSol, Math.max(0, freeCash - PARAMS.cashReserveSol));
     const cap = state.maxBuyLamports(coin.mint);
     let lamports = BigInt(Math.floor(sizeSol * SOL));
     if (lamports > cap) lamports = cap;

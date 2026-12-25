@@ -1,4 +1,4 @@
-# Equity-Proportional Scout-Press Pyramid — Pump.fun 6H Paper Trading
+# Launch-Ignition Winner-Press Churn — Pump.fun 6H Paper Trading
 
 ![make.fun bounty](https://make.fun/badge/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280.svg)
 ![rank](https://make.fun/badge/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280/qingwaUU/pump-crowd-velocity-20261225/rank.svg)
@@ -7,14 +7,16 @@
 Entry for the [make.fun bounty](https://make.fun/bounty/u-luna-dev-clean-pump-fun-6h-paper-trading-02211280?utm_source=github&utm_medium=readme&utm_campaign=u-luna-dev-clean-pump-fun-6h-paper-trading-02211280).
 
 A deterministic paper-trading bot for the official Pump.fun 6-hour replay.
-Iteration 3 keeps iteration 2's launch-ignition signal but replaces its
-fixed SOL caps with equity-proportional sizing so winners compound: a
-12-buyer scout takes ~3% of equity, confirmed flow (18+ distinct buyers,
-buy-dominant) presses in equity steps toward a ~65%-of-equity per-mint cap
-and ~95% total exposure, pullbacks to 35-65% of peak ladder back in while
-flow stays strong, +100% banks 35% with harvest-rebuy, stale positions
-exit after ~40 minutes, and a relative-drawdown throttle protects the
-max-drawdown guardrail. A tiny fast-exit filler tier keeps the
-distinct-mints guardrail satisfied.
+Iteration 4 keeps iteration 2's proven launch-ignition entry (18+ distinct
+buyers in a 120-slot window, buy-dominant flow, creator-sell guard) and its
+fast -12% loser cut, and scales only the winner side in fixed SOL: 0.75 SOL
+entries, winner-only pyramid adds in 18% steps (12% once up 40%) of 0.55 SOL
+toward a 4.5 SOL per-mint cap, 35% banked at +120% and +300%, harvest-rebuy
+reloads of banked winners dipping to 55-80% of peak while flow stays strong,
+and faster slot recycling (200-slot cooldown, up to 5 entries per mint,
+2000-slot stale cut) to lift fills toward top-10 levels. No scout tier and
+no equity-proportional sizing: iteration 3 showed that combination loses.
+A tiny fast-exit filler tier keeps the distinct-mints guardrail satisfied.
 
-Paper money only. No real funds, no network, no secrets.
+Paper money only. No real funds, no network, no secrets. Deterministic:
+same replay in, same orders out.
