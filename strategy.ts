@@ -1,36 +1,45 @@
-// Launch-ignition let-run pyramid with a banked-winner dip ladder,
-// for the Pump.fun 6H paper replay.
+// Launch-ignition let-run pyramid for the Pump.fun 6H paper replay.
 //
-// Iteration 5 is a controlled revert-plus-one. Iteration 2 (18+ distinct
-// buyers igniting a young coin in a 120-slot window, buy-dominant flow,
-// 0.6 SOL entries, +30% step adds of 0.8 SOL to a 2.5 SOL per-mint cap,
-// -12% stop, 30% banked late at +150% and +400%, slow 3000/9000-slot
-// time stops) is still our best: +43.3%, rank 79 of 1160, 254 fills,
-// 88 distinct mints. Iteration 4 pressed earlier and harder (18% steps,
-// 4.5 SOL cap, banking at +120%/+300%, 200-slot churn, 2000-slot stale
-// cut) and got worse, +21.4% at rank 130: buying tops more often and
-// banking winners earlier cost more than the extra fills earned.
-// Iteration 3's scout tier and equity-proportional concentration lost
-// 31.9% and stays rejected.
-//
-// So iteration 5 restores iteration 2's parameters exactly and adds a
-// single structure taken from the paid places, where dip ladders and
-// harvest-rebuy reloads recur (ranks 3, 4, 5 and 6, returns 5.6x-6.4x,
-// 592-927 fills): once a position has banked its first 30% at +150%,
-// a dip to 60-80% of its peak while the crowd is still buying hard
-// (flow ratio >= 2.5, 12+ distinct buyers, position still in profit)
-// reloads 0.5 SOL, and only such banked winners may grow past the
-// normal cap, to 3.5 SOL. Unbanked positions can never dip-buy, losers
-// are never averaged, and nothing else changes: entry quality, sizing,
-// banking, trailing and time stops are iteration 2's. A tiny fast-exit
-// filler tier keeps the 20-distinct-mints guardrail satisfied.
+// What five iterations taught us on the dev window (the final phase
+// runs on a future 6h window, so structure must transfer, not fit
+// particular coins):
+//   att1 small fast-exit crowd scalping: +1.1%. Too small, out too fast.
+//   att2 confirmed ignition + step pyramid + late banking: +43.3%.
+//   att3 loose scout entries + equity-proportional concentration: -31.9%.
+//   att4 earlier/harder pressing + earlier banking: +21.4%.
+//   att5 att2 + banked-winner dip reload: +43.3%, identical to att2 —
+//        the reload trigger (bank at +150%, then dip to 60-80% of peak
+//        with 12+ buyers) never fired in the dev window at all.
+// The paid places (returns 5.0x-9.9x, 489-1975 fills) share dip
+// ladders, harvest-rebuy churn and far more fills than att2's 254,
+// but every attempt to simply press harder or enter looser lost to
+// att2. Iteration 6 therefore re-ran att2 locally (grade-local
+// reproduced the server dev score exactly: +43.33%, 254 fills, 88
+// mints, 19.0% drawdown) and swept one change at a time. Most levers
+// do not bind at all: initial size, add size, per-mint cap and total
+// exposure are all capped first by the harness max-buy limit, and
+// changing them changed nothing. Entry quality is already at its
+// optimum (15 or 21 buyers, flow ratio 2.5 or 4, stop -9% or -16%
+// all scored worse). What did move the score, each on its own:
+// a finer pyramid step (30% -> 20%: +55.5%; 15%: +74.0%), a shorter
+// flow window (120 -> 90 slots: +46.6%, drawdown 15.5%), a tighter
+// pullback gate (25% -> 15%: +46.1%), later first banking
+// (+150% -> +200%: +46.5%) and a later, tighter trail (arm +100%,
+// give back 25%: +45.0%). Combined, with a 14% step, the dev score
+// is +105.3% on 281 fills and 91 mints at 15.1% drawdown, and the
+// 12-15% step region is a plateau (+95% to +105%), not a spike;
+// a 10% step over-presses and drawdown jumps to ~30-44%, so the
+// step stays at 14%. The banked-winner dip reload from att5 is
+// kept: it never fired on dev, but it only ever reloads a banked,
+// still-profitable winner, so it cannot hurt the way att3/att4 did.
+// A tiny fast-exit filler tier keeps the 20-distinct-mints guardrail.
 
 import type { Batch, BotState, OrderInput } from "./vendor/makefun-bot.ts";
 
 const SOL = 1_000_000_000;
 
 export const PARAMS = {
-  windowSlots: 120,
+  windowSlots: 90,
   minAgeSlots: 0,
   maxAgeSlots: 600,
   minRealSol: 3,
@@ -41,17 +50,14 @@ export const PARAMS = {
   minFlowRatio: 3,
   minRisePct: 20,
   maxRisePct: 600,
-  maxPullbackPct: 25,
-  minPullbackPct: 0,
-  minPeakRisePct: 0,
+  maxPullbackPct: 15,
   maxInitialSol: 0.6,
   maxAddSol: 0.8,
   maxCostPerMintSol: 2.5,
   maxAddsPerMint: 10,
-  addStepPct: 30,
+  addStepPct: 14,
   addMinFlowRatio: 2,
   addMinUniqueBuyers: 8,
-  // The one new structure: banked-winner dip ladder.
   dipReloadSol: 0.5,
   dipMinPeakFrac: 0.6,
   dipMaxPeakFrac: 0.8,
@@ -61,12 +67,12 @@ export const PARAMS = {
   bankedMaxCostPerMintSol: 3.5,
   maxExposureSol: 8.8,
   cashReserveSol: 0.3,
-  bank1Pct: 150,
+  bank1Pct: 200,
   bank2Pct: 400,
   bankFraction: 0.3,
   stopLossPct: -12,
-  trailArmPct: 80,
-  trailDropPct: 40,
+  trailArmPct: 100,
+  trailDropPct: 25,
   timeStopSlots: 3000,
   hardTimeStopSlots: 9000,
   graduationSol: 76,
@@ -75,7 +81,8 @@ export const PARAMS = {
 };
 
 // Guardrail breadth only: round trips on at least 20 distinct mints are
-// required for prize eligibility. Filler positions are tiny and exit fast.
+// required for prize eligibility. Filler positions are tiny, exit fast,
+// and never pyramid.
 export const FILLER = {
   sizeSol: 0.03,
   minUniqueBuyers: 9,
@@ -106,6 +113,7 @@ interface Coin {
   prices: { slot: number; price: number }[];
   entries: number;
   lastExitSlot: number;
+  lastExitPnlPct: number;
 }
 
 interface Held {
@@ -150,6 +158,7 @@ function coinFor(mint: string, slot: number): Coin {
       prices: [],
       entries: 0,
       lastExitSlot: -100000,
+      lastExitPnlPct: 0,
     };
     coins.set(mint, coin);
   }
@@ -236,7 +245,6 @@ interface Flow {
   sellSol: number;
   risePct: number;
   pullbackPct: number;
-  peakRisePct: number;
 }
 
 function flowOf(coin: Coin, slot: number): Flow {
@@ -257,19 +265,15 @@ function flowOf(coin: Coin, slot: number): Flow {
   }
   let risePct = 0;
   let pullbackPct = 0;
-  let peakRisePct = 0;
   const windowPrices = coin.prices.filter((p) => p.slot >= cutoff);
   if (windowPrices.length >= 2) {
     const first = windowPrices[0].price;
     const last = windowPrices[windowPrices.length - 1].price;
     const peak = Math.max(...windowPrices.map((p) => p.price));
-    if (first > 0) {
-      risePct = ((last - first) / first) * 100;
-      peakRisePct = ((peak - first) / first) * 100;
-    }
+    if (first > 0) risePct = ((last - first) / first) * 100;
     if (peak > 0) pullbackPct = ((peak - last) / peak) * 100;
   }
-  return { uniqueBuyers: buyers.size, buyTrades, buySol, sellSol, risePct, pullbackPct, peakRisePct };
+  return { uniqueBuyers: buyers.size, buyTrades, buySol, sellSol, risePct, pullbackPct };
 }
 
 function equitySol(state: BotState): number {
@@ -281,8 +285,8 @@ function equitySol(state: BotState): number {
 }
 
 // Only a deep drawdown throttles size; the pyramid needs room to work.
-// Fixed-SOL sizing throughout: iteration 3's equity-proportional sizing
-// is deliberately not used.
+// Fixed-SOL sizing throughout: equity-proportional sizing (att3) is
+// deliberately not used.
 function sizeMultiplier(state: BotState): number {
   const equity = equitySol(state);
   if (equity > peakEquity) peakEquity = equity;
@@ -360,6 +364,7 @@ function exitOrders(state: BotState, batch: Batch): OrderInput[] {
         ? position.token_amount
         : (position.token_amount * BigInt(Math.round(sellFraction * 100))) / 100n;
     if (amount <= 0n) continue;
+    if (coin && sellFraction >= 1) coin.lastExitPnlPct = pnlPct;
     h.sellPending = true;
     orders.push({
       side: "sell",
@@ -371,12 +376,11 @@ function exitOrders(state: BotState, batch: Batch): OrderInput[] {
   return orders;
 }
 
-// Adds come in exactly two kinds. Step adds are iteration 2's pyramid:
-// price up 30% from the last add while the crowd keeps buying, capped
-// at 2.5 SOL per mint. Dip reloads are the new ladder: only a position
-// that already banked at +150%, still in profit, dipping to 60-80% of
-// peak with strong buy flow, may reload 0.5 SOL, and only banked
-// winners may pass the normal cap, up to 3.5 SOL.
+// Adds come in exactly two kinds. Step adds are the pyramid: price up
+// a full step from the last add while the crowd keeps buying, capped
+// per mint. Dip reloads only ever reload a position that already
+// banked, is still in profit, and dips with strong buy flow; losers
+// are never averaged.
 function addOrders(state: BotState, batch: Batch): OrderInput[] {
   const orders: OrderInput[] = [];
   const multiplier = sizeMultiplier(state);
@@ -386,7 +390,7 @@ function addOrders(state: BotState, batch: Batch): OrderInput[] {
     const h = held.get(mint);
     if (!h || h.sellPending || h.addPending) continue;
     const costSol = Number(position.cost_lamports) / SOL;
-    if (costSol < 0.08 && h.adds === 0) continue; // filler never pyramids
+    if (costSol < 0.08 && h.adds === 0) continue;
     if (h.adds >= PARAMS.maxAddsPerMint) continue;
     const capSol = h.banked1 ? PARAMS.bankedMaxCostPerMintSol : PARAMS.maxCostPerMintSol;
     if (costSol >= capSol) continue;
