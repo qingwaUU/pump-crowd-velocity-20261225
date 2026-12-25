@@ -1,24 +1,28 @@
-// Launch-ignition winner-press churn for the Pump.fun 6H paper replay.
+// Launch-ignition let-run pyramid with a banked-winner dip ladder,
+// for the Pump.fun 6H paper replay.
 //
-// Iteration 4 returns to iteration 2's proven core and scales only the
-// winner side. Iteration 2 (18+ distinct buyers igniting a young coin,
-// buy-dominant flow, +30% step adds, -12% stop, late banking) finished
-// +43% at rank 77 with 254 fills and 88 distinct mints: breadth already
-// matched the top 10, but fills were a third of theirs and the 2.5 SOL
-// per-mint cap never pressed winners the way paid places press 8-12 SOL.
-// Iteration 3 tried to fix sizing with a 12-buyer scout tier and
-// equity-proportional concentration to 65% of equity per mint, a -20%
-// stop and long holds; it finished -31.9%. That path is rejected here:
-// no scout tier, no equity fractions, no looser entry quality.
+// Iteration 5 is a controlled revert-plus-one. Iteration 2 (18+ distinct
+// buyers igniting a young coin in a 120-slot window, buy-dominant flow,
+// 0.6 SOL entries, +30% step adds of 0.8 SOL to a 2.5 SOL per-mint cap,
+// -12% stop, 30% banked late at +150% and +400%, slow 3000/9000-slot
+// time stops) is still our best: +43.3%, rank 79 of 1160, 254 fills,
+// 88 distinct mints. Iteration 4 pressed earlier and harder (18% steps,
+// 4.5 SOL cap, banking at +120%/+300%, 200-slot churn, 2000-slot stale
+// cut) and got worse, +21.4% at rank 130: buying tops more often and
+// banking winners earlier cost more than the extra fills earned.
+// Iteration 3's scout tier and equity-proportional concentration lost
+// 31.9% and stays rejected.
 //
-// Iteration 4 keeps iteration 2's exact entry signal and fast -12% loser
-// cut, then: presses winners in smaller, more frequent fixed-SOL steps
-// (18% steps, 0.55 SOL adds, 4.5 SOL per-mint cap), only ever adds to
-// positions already in profit, banks earlier (35% at +120% and +300%),
-// harvest-rebuys banked winners that dip to 55-80% of peak while the
-// crowd is still buying, and recycles slots faster (200-slot cooldown,
-// up to 5 entries per mint, 2000-slot stale cut) so fills move toward
-// top-10 levels without loosening what gets bought. A tiny fast-exit
+// So iteration 5 restores iteration 2's parameters exactly and adds a
+// single structure taken from the paid places, where dip ladders and
+// harvest-rebuy reloads recur (ranks 3, 4, 5 and 6, returns 5.6x-6.4x,
+// 592-927 fills): once a position has banked its first 30% at +150%,
+// a dip to 60-80% of its peak while the crowd is still buying hard
+// (flow ratio >= 2.5, 12+ distinct buyers, position still in profit)
+// reloads 0.5 SOL, and only such banked winners may grow past the
+// normal cap, to 3.5 SOL. Unbanked positions can never dip-buy, losers
+// are never averaged, and nothing else changes: entry quality, sizing,
+// banking, trailing and time stops are iteration 2's. A tiny fast-exit
 // filler tier keeps the 20-distinct-mints guardrail satisfied.
 
 import type { Batch, BotState, OrderInput } from "./vendor/makefun-bot.ts";
@@ -28,46 +32,46 @@ const SOL = 1_000_000_000;
 export const PARAMS = {
   windowSlots: 120,
   minAgeSlots: 0,
-  maxAgeSlots: 750,
+  maxAgeSlots: 600,
   minRealSol: 3,
-  maxRealSol: 48,
+  maxRealSol: 40,
   minUniqueBuyers: 18,
   minBuyTrades: 18,
   minBuySol: 3,
   minFlowRatio: 3,
   minRisePct: 20,
-  maxRisePct: 750,
-  maxPullbackPct: 30,
+  maxRisePct: 600,
+  maxPullbackPct: 25,
   minPullbackPct: 0,
   minPeakRisePct: 0,
-  maxInitialSol: 0.75,
-  maxAddSol: 0.55,
-  rebuySol: 0.45,
-  maxCostPerMintSol: 4.5,
-  maxAddsPerMint: 16,
-  addStepPct: 18,
-  strongStepPct: 12,
-  strongPnlPct: 40,
+  maxInitialSol: 0.6,
+  maxAddSol: 0.8,
+  maxCostPerMintSol: 2.5,
+  maxAddsPerMint: 10,
+  addStepPct: 30,
   addMinFlowRatio: 2,
-  addMinUniqueBuyers: 10,
-  addMinPnlPct: 5,
-  rebuyMinPeakFrac: 0.55,
-  rebuyMaxPeakFrac: 0.8,
-  rebuyMinFlowRatio: 2.5,
-  rebuyMinUniqueBuyers: 12,
-  maxExposureSol: 9.2,
-  cashReserveSol: 0.2,
-  bank1Pct: 120,
-  bank2Pct: 300,
-  bankFraction: 0.35,
+  addMinUniqueBuyers: 8,
+  // The one new structure: banked-winner dip ladder.
+  dipReloadSol: 0.5,
+  dipMinPeakFrac: 0.6,
+  dipMaxPeakFrac: 0.8,
+  dipMinFlowRatio: 2.5,
+  dipMinUniqueBuyers: 12,
+  maxDipReloadsPerMint: 3,
+  bankedMaxCostPerMintSol: 3.5,
+  maxExposureSol: 8.8,
+  cashReserveSol: 0.3,
+  bank1Pct: 150,
+  bank2Pct: 400,
+  bankFraction: 0.3,
   stopLossPct: -12,
-  trailArmPct: 70,
-  trailDropPct: 32,
-  timeStopSlots: 2000,
-  hardTimeStopSlots: 7000,
+  trailArmPct: 80,
+  trailDropPct: 40,
+  timeStopSlots: 3000,
+  hardTimeStopSlots: 9000,
   graduationSol: 76,
-  cooldownSlots: 200,
-  maxEntriesPerMint: 5,
+  cooldownSlots: 400,
+  maxEntriesPerMint: 3,
 };
 
 // Guardrail breadth only: round trips on at least 20 distinct mints are
@@ -80,9 +84,9 @@ export const FILLER = {
   minFlowRatio: 2.0,
   minAgeSlots: 250,
   targetCoins: 26,
-  takeProfitPct: 20,
+  takeProfitPct: 25,
   stopLossPct: -18,
-  timeStopSlots: 500,
+  timeStopSlots: 600,
 };
 
 interface TradeMark {
@@ -111,6 +115,7 @@ interface Held {
   adds: number;
   banked1: boolean;
   banked2: boolean;
+  dipReloads: number;
   sellPending: boolean;
   addPending: boolean;
 }
@@ -193,6 +198,7 @@ function ingest(state: BotState, batch: Batch): Set<string> {
           adds: 0,
           banked1: false,
           banked2: false,
+          dipReloads: 0,
           sellPending: false,
           addPending: false,
         });
@@ -306,6 +312,7 @@ function exitOrders(state: BotState, batch: Batch): OrderInput[] {
       adds: 0,
       banked1: false,
       banked2: false,
+      dipReloads: 0,
       sellPending: false,
       addPending: false,
     };
@@ -337,7 +344,7 @@ function exitOrders(state: BotState, batch: Batch): OrderInput[] {
     else if (heldSlots >= PARAMS.hardTimeStopSlots) sellFraction = 1;
     else if (heldSlots >= PARAMS.timeStopSlots && pnlPct < 25) sellFraction = 1;
     else if (
-      flow && flow.sellSol > Math.max(0.8, flow.buySol * 1.8) && pnlPct < 5 && heldSlots > 200
+      flow && flow.sellSol > Math.max(1, flow.buySol * 2.2) && pnlPct < 0 && heldSlots > 300
     ) sellFraction = 1;
     else if (!h.banked2 && pnlPct >= PARAMS.bank2Pct) {
       sellFraction = PARAMS.bankFraction;
@@ -364,11 +371,12 @@ function exitOrders(state: BotState, batch: Batch): OrderInput[] {
   return orders;
 }
 
-// Winner-press adds: the heart of iteration 4. Two ways to add, both
-// winner-only. Step adds press a position that is already in profit and
-// still climbing in 18% steps while the crowd keeps buying.
-// Harvest-rebuy adds reload a banked winner that dipped to 55-80% of its
-// peak while flow stays strongly buy-dominant. Losers are never added to.
+// Adds come in exactly two kinds. Step adds are iteration 2's pyramid:
+// price up 30% from the last add while the crowd keeps buying, capped
+// at 2.5 SOL per mint. Dip reloads are the new ladder: only a position
+// that already banked at +150%, still in profit, dipping to 60-80% of
+// peak with strong buy flow, may reload 0.5 SOL, and only banked
+// winners may pass the normal cap, up to 3.5 SOL.
 function addOrders(state: BotState, batch: Batch): OrderInput[] {
   const orders: OrderInput[] = [];
   const multiplier = sizeMultiplier(state);
@@ -380,42 +388,42 @@ function addOrders(state: BotState, batch: Batch): OrderInput[] {
     const costSol = Number(position.cost_lamports) / SOL;
     if (costSol < 0.08 && h.adds === 0) continue; // filler never pyramids
     if (h.adds >= PARAMS.maxAddsPerMint) continue;
-    if (costSol >= PARAMS.maxCostPerMintSol) continue;
+    const capSol = h.banked1 ? PARAMS.bankedMaxCostPerMintSol : PARAMS.maxCostPerMintSol;
+    if (costSol >= capSol) continue;
     if (exposure >= PARAMS.maxExposureSol) break;
     const price = priceOf(state, mint);
     if (price <= 0 || h.lastAddPrice <= 0) continue;
     if (price > h.peakPrice) h.peakPrice = price;
     const avgCost = Number(position.cost_lamports) / Number(position.token_amount);
     const pnlPct = avgCost > 0 ? (price / avgCost - 1) * 100 : 0;
-    if (pnlPct < 0) continue; // winner-only pressing
     const stepPct = ((price - h.lastAddPrice) / h.lastAddPrice) * 100;
     const peakFrac = h.peakPrice > 0 ? price / h.peakPrice : 1;
-    const stepAdd =
-      (stepPct >= PARAMS.addStepPct && pnlPct >= PARAMS.addMinPnlPct) ||
-      (stepPct >= PARAMS.strongStepPct && pnlPct >= PARAMS.strongPnlPct);
-    const rebuyAdd =
+    const stepAdd = stepPct >= PARAMS.addStepPct;
+    const dipReload =
       h.banked1 &&
-      peakFrac >= PARAMS.rebuyMinPeakFrac &&
-      peakFrac <= PARAMS.rebuyMaxPeakFrac &&
+      h.dipReloads < PARAMS.maxDipReloadsPerMint &&
+      pnlPct > 0 &&
+      peakFrac >= PARAMS.dipMinPeakFrac &&
+      peakFrac <= PARAMS.dipMaxPeakFrac &&
       price < h.lastAddPrice;
-    if (!stepAdd && !rebuyAdd) continue;
+    if (!stepAdd && !dipReload) continue;
     const coin = coins.get(mint);
     if (!coin || coin.creatorSold) continue;
     prune(coin, batch.slot);
     const flow = flowOf(coin, batch.slot);
     const ratio = flow.buySol / Math.max(0.05, flow.sellSol);
-    if (rebuyAdd && !stepAdd) {
-      if (ratio < PARAMS.rebuyMinFlowRatio) continue;
-      if (flow.uniqueBuyers < PARAMS.rebuyMinUniqueBuyers) continue;
+    if (dipReload && !stepAdd) {
+      if (ratio < PARAMS.dipMinFlowRatio) continue;
+      if (flow.uniqueBuyers < PARAMS.dipMinUniqueBuyers) continue;
     } else {
       if (ratio < PARAMS.addMinFlowRatio) continue;
       if (flow.uniqueBuyers < PARAMS.addMinUniqueBuyers) continue;
     }
     if (realSolOf(state, mint) > PARAMS.maxRealSol + 12) continue;
-    const baseSol = rebuyAdd && !stepAdd ? PARAMS.rebuySol : PARAMS.maxAddSol;
+    const baseSol = dipReload && !stepAdd ? PARAMS.dipReloadSol : PARAMS.maxAddSol;
     let sizeSol = Math.min(
       baseSol * multiplier,
-      PARAMS.maxCostPerMintSol - costSol,
+      capSol - costSol,
       PARAMS.maxExposureSol - exposure,
     );
     const freeCash = Number(state.freeCashLamports()) / SOL;
@@ -424,6 +432,7 @@ function addOrders(state: BotState, batch: Batch): OrderInput[] {
     let lamports = BigInt(Math.floor(sizeSol * SOL));
     if (lamports > cap) lamports = cap;
     if (lamports < BigInt(Math.floor(0.03 * SOL))) continue;
+    if (dipReload && !stepAdd) h.dipReloads += 1;
     h.addPending = true;
     exposure += Number(lamports) / SOL;
     orders.push({
